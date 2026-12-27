@@ -25,13 +25,62 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.2.0"
+
       - name: Generate project
         run: python make.py
 
-      - name: Build
+      - name: Fix Minecraft 1.21.11 API
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          p = Path("src/main/java/visuals/VisualsClient.java")
+          s = p.read_text(encoding="utf-8")
+
+          s = s.replace(
+              "import net.minecraft.resources.ResourceLocation;",
+              "import net.minecraft.resources.Identifier;\nimport net.minecraft.client.input.MouseButtonEvent;"
+          )
+
+          s = s.replace(
+              "ResourceLocation.fromNamespaceAndPath",
+              "Identifier.fromNamespaceAndPath"
+          )
+
+          old = "public boolean mouseClicked(double mx, double my, int button) {"
+          new = """public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+              double mx = event.x();
+              double my = event.y();
+              int button = event.button();"""
+
+          if old not in s:
+              raise SystemExit("Не найден старый метод mouseClicked")
+
+          s = s.replace(old, new, 1)
+
+          old_super = "return super.mouseClicked(mx, my, button);"
+          new_super = "return super.mouseClicked(event, doubleClick);"
+
+          if old_super not in s:
+              raise SystemExit("Не найден вызов super.mouseClicked")
+
+          s = s.replace(old_super, new_super, 1)
+
+          if "ResourceLocation" in s:
+              raise SystemExit("Осталось старое имя ResourceLocation")
+
+          p.write_text(s, encoding="utf-8")
+          print("Minecraft API fixes applied")
+          PY
+
+      - name: Build mod
         run: gradle build
 
-      - name: Upload
+      - name: Upload mod
         uses: actions/upload-artifact@v4
         with:
           name: Visuals-Mod
